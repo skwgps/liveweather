@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>聖誕豪華版天氣與時鐘看板</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=WDXL+Lubrifont+TC&display=swap');
 
@@ -24,6 +25,7 @@
             font-family: "WDXL Lubrifont TC", "Microsoft JhengHei", "PMingLiU", sans-serif;
         }
 
+        /* 平日標準背景樣式 */
         .weather-card {
             background-color: #162a65;
             width: 100%;
@@ -33,10 +35,22 @@
             background-image:
                 linear-gradient(45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.04) 75%),
                 linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.04) 75%),
-                radial-gradient(circle at 10% 50%, #284c9f 0%, transparent 40%),
-                radial-gradient(circle at 90% 50%, #284c9f 0%, transparent 40%);
+                radial-gradient(circle at 12% 50%, #2a52a8 0%, transparent 45%),
+                radial-gradient(circle at 88% 50%, #2a52a8 0%, transparent 45%);
             background-size: 20px 20px, 20px 20px, 100% 100%, 100% 100%;
-            box-shadow: inset 0 0 12px #0c183a;
+            box-shadow: inset 0 0 16px #081029;
+            transition: background 0.6s ease;
+        }
+
+        /* 聖誕期間自動套用的冬夜極光深空背景 */
+        .weather-card.xmas-active {
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(255, 214, 102, 0.15) 0%, transparent 60%),
+                radial-gradient(circle at 14% 88%, rgba(27, 67, 50, 0.55) 0%, transparent 45%),
+                radial-gradient(circle at 86% 88%, rgba(128, 15, 47, 0.35) 0%, transparent 45%),
+                linear-gradient(180deg, #071026 0%, #102452 55%, #19376d 100%);
+            box-shadow: inset 0 0 22px rgba(2, 6, 23, 0.92), inset 0 1px 0 rgba(255, 214, 102, 0.35);
+            border-bottom: 2px solid rgba(255, 214, 102, 0.38);
         }
 
         #weather-canvas {
@@ -54,14 +68,42 @@
 
     <script>
         // -------------------------------------------------------------------------
-        // 1. 全域設定與速度參數 (可隨時微調)
+        // 1. 全域設定與「聖誕自動排程」控制參數
         // -------------------------------------------------------------------------
         const FONT_FAMILY = '"WDXL Lubrifont TC", "Microsoft JhengHei", "PMingLiU", sans-serif';
-        const MAIN_FONT_SIZE = 75;          // 主字級 (px)
-        const TIME_FONT_SIZE = 75;          // 時鐘字級 (px)
-        const SCROLL_SPEED_RATIO = 0.08;    // 解析度比例速度：每秒移動容器寬度的 8%
-        const EDGE_PADDING_PX = 24;         // 左右安全留白邊距 (px)
-        const FADE_DURATION_SEC = 0.4;      // 畫面淡入淡出時間 (秒)
+        const MAIN_FONT_SIZE = 74;
+        const TIME_FONT_SIZE = 74;
+        const SCROLL_SPEED_RATIO = 0.08;
+        const EDGE_PADDING_PX = 26;
+        const FADE_DURATION_SEC = 0.4;
+
+        // ★ 聖誕特效自動排程設定 (格式: "MM-DD"，支援跨年例如 "12-15" 至 "01-03")
+        const XMAS_START_DATE = "12-10"; // 聖誕樣式開始日期 (12月10日)
+        const XMAS_END_DATE   = "12-31"; // 聖誕樣式結束日期 (12月31日，過後自動恢復平日樣式)
+        const FORCE_XMAS_MODE = null;    // null = 依上方日期自動判斷；true = 強制開啟測試；false = 強制關閉
+
+        // 判斷目前是否處於聖誕期間
+        function isChristmasActive() {
+            if (FORCE_XMAS_MODE !== null) return Boolean(FORCE_XMAS_MODE);
+
+            const now = new Date();
+            const curMonth = now.getMonth() + 1;
+            const curDay = now.getDate();
+            const curVal = curMonth * 100 + curDay;
+
+            const [sM, sD] = XMAS_START_DATE.split('-').map(Number);
+            const [eM, eD] = XMAS_END_DATE.split('-').map(Number);
+            const startVal = sM * 100 + sD;
+            const endVal = eM * 100 + eD;
+
+            if (startVal <= endVal) {
+                // 同一年內區間 (例如 12-10 ~ 12-31)
+                return curVal >= startVal && curVal <= endVal;
+            } else {
+                // 跨年區間 (例如 12-15 ~ 01-05)
+                return curVal >= startVal || curVal <= endVal;
+            }
+        }
 
         const warningIcons = {
             "WFIREY": "firey", "WFIRER": "firer", "WFROST": "frost", "WHOT": "vhot",
@@ -72,12 +114,12 @@
         };
 
         // -------------------------------------------------------------------------
-        // 2. 天氣數據與圖片快取 (預先載入圖片確保 Canvas 零延遲繪製)
+        // 2. 天氣數據與圖片快取 (維持不變)
         // -------------------------------------------------------------------------
         let currentTemp = "--";
         let currentHumidity = "--";
         let currentIconImg = null;
-        let warningImgList = []; // { img: Image, canceled: boolean }
+        let warningImgList = [];
 
         let tomorrowMinTemp = "--";
         let tomorrowMaxTemp = "--";
@@ -97,7 +139,6 @@
                     return resolve(imageCache[url]);
                 }
                 const img = new Image();
-                // Removed img.crossOrigin = "anonymous" because HKO does not send CORS headers
                 img.onload = () => {
                     imageCache[url] = img;
                     resolve(img);
@@ -108,19 +149,825 @@
         }
 
         // -------------------------------------------------------------------------
-        // 3. Canvas 狀態機控制 (完全比照流暢版跑馬燈架構)
+        // 3. Canvas 畫布與精細手繪感聖誕雪景系統
         // -------------------------------------------------------------------------
         const canvas = document.getElementById('weather-canvas');
         const ctx = canvas.getContext('2d');
 
-        // 輪播畫面狀態：0 = 時鐘, 1 = 即時天氣, 2 = 「明日天氣預報」開場 (2秒), 3 = 明日詳細預報
-        let slideState = 0; // 初始從明日天氣預報開始（若需從時鐘開始可改為 0）
-        let animPhase = 'FADE_IN'; // 'FADE_IN' | 'HOLD_START' | 'SCROLLING' | 'HOLD_END' | 'FADE_OUT'
+        let slideState = 0;
+        let animPhase = 'FADE_IN';
         let phaseTimer = 0;
         let fadeAlpha = 0;
         let scrollX = 0;
         let targetScrollX = 0;
         let lastTimestamp = 0;
+
+        // 雙層景深飄雪粒子
+        const snowflakes = Array.from({ length: 48 }, (_, idx) => {
+            const isNear = idx % 3 === 0;
+            return {
+                x: Math.random() * 1100,
+                y: Math.random() * 121,
+                r: isNear ? (2.0 + Math.random() * 1.7) : (0.9 + Math.random() * 1.1),
+                speedY: isNear ? (15 + Math.random() * 13) : (7 + Math.random() * 9),
+                drift: Math.random() * Math.PI * 2,
+                alpha: isNear ? (0.45 + Math.random() * 0.4) : (0.18 + Math.random() * 0.25),
+                isNear
+            };
+        });
+
+        // 夜空閃爍星星
+        const bgStars = Array.from({ length: 36 }, () => ({
+            x: Math.random() * 1095,
+            y: 7 + Math.random() * 64,
+            r: 0.7 + Math.random() * 1.3,
+            phase: Math.random() * Math.PI * 2
+        }));
+
+        // 小木屋煙囪裊裊上升炊煙粒子
+        const chimneySmoke = Array.from({ length: 7 }, (_, i) => ({
+            offset: i / 7
+        }));
+
+        function updateAndDrawSnow(viewWidth, viewHeight, deltaTime, xmasOn) {
+            if (!xmasOn) return;
+            ctx.save();
+            for (let i = 0; i < snowflakes.length; i++) {
+                const s = snowflakes[i];
+                s.y += s.speedY * deltaTime;
+                s.drift += deltaTime * (s.isNear ? 1.7 : 1.1);
+                s.x += Math.sin(s.drift) * (s.isNear ? 11 : 5) * deltaTime;
+
+                if (s.y > viewHeight + 6) {
+                    s.y = -6;
+                    s.x = Math.random() * viewWidth;
+                }
+                if (s.x > viewWidth) s.x = 0;
+                if (s.x < 0) s.x = viewWidth;
+
+                ctx.fillStyle = `rgba(255, 255, 255, ${s.alpha})`;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        // ★ 高細節手繪風聖誕松樹（柔美弧線枝葉、深淺明暗、積雪垂邊、金絲彩帶與立體彩球）
+        function drawDetailedXmasTree(tx, baseY, height, width, time, hasStar = false) {
+            ctx.save();
+
+            // 1. 雪地融入陰影（消除貼圖漂浮感）
+            const shadowGrad = ctx.createRadialGradient(tx, baseY, 1, tx, baseY, width * 0.65);
+            shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.38)');
+            shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+            ctx.fillStyle = shadowGrad;
+            ctx.beginPath();
+            ctx.ellipse(tx, baseY, width * 0.65, 3.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 2. 樹幹（帶立體木紋明暗）
+            const trunkGrad = ctx.createLinearGradient(tx - width * 0.1, 0, tx + width * 0.1, 0);
+            trunkGrad.addColorStop(0, '#5c3a21');
+            trunkGrad.addColorStop(1, '#2b170a');
+            ctx.fillStyle = trunkGrad;
+            ctx.fillRect(tx - width * 0.09, baseY - 6, width * 0.18, 7);
+
+            // 3. 四層柔美弧線松葉（非生硬三角形！）
+            const tiers = 4;
+            for (let t = 0; t < tiers; t++) {
+                const ratio = t / tiers;
+                const topY = baseY - 5 - height * (0.36 + ratio * 0.62);
+                const botY = baseY - 5 - height * (ratio * 0.66);
+                const halfW = (width * 0.54) * (1 - ratio * 0.23);
+
+                // 漸層綠（左上受光翠綠 -> 右下背光深松綠）
+                const leafGrad = ctx.createLinearGradient(tx - halfW, topY, tx + halfW, botY);
+                leafGrad.addColorStop(0, '#40916c');
+                leafGrad.addColorStop(0.55, '#2d6a4f');
+                leafGrad.addColorStop(1, '#143627');
+                ctx.fillStyle = leafGrad;
+
+                // 用貝茲曲線畫出蓬鬆下垂的松枝輪廓
+                ctx.beginPath();
+                ctx.moveTo(tx, topY);
+                ctx.quadraticCurveTo(tx - halfW * 0.45, (topY + botY) * 0.52, tx - halfW, botY - 2);
+                ctx.quadraticCurveTo(tx - halfW * 0.5, botY + 3, tx, botY - 1);
+                ctx.quadraticCurveTo(tx + halfW * 0.5, botY + 3, tx + halfW, botY - 2);
+                ctx.quadraticCurveTo(tx + halfW * 0.45, (topY + botY) * 0.52, tx, topY);
+                ctx.closePath();
+                ctx.fill();
+
+                // 枝葉邊緣蓬鬆積雪高光
+                ctx.strokeStyle = 'rgba(240, 249, 255, 0.85)';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(tx - halfW * 0.85, botY - 2.5);
+                ctx.quadraticCurveTo(tx - halfW * 0.42, botY + 1.8, tx - halfW * 0.1, botY - 1);
+                ctx.moveTo(tx + halfW * 0.12, botY - 1);
+                ctx.quadraticCurveTo(tx + halfW * 0.48, botY + 1.8, tx + halfW * 0.85, botY - 2.5);
+                ctx.stroke();
+            }
+
+            // 4. 環繞樹身的細金絲花環線
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(tx - width * 0.34, baseY - height * 0.25);
+            ctx.quadraticCurveTo(tx, baseY - height * 0.16, tx + width * 0.32, baseY - height * 0.32);
+            ctx.moveTo(tx - width * 0.24, baseY - height * 0.52);
+            ctx.quadraticCurveTo(tx, baseY - height * 0.44, tx + width * 0.22, baseY - height * 0.58);
+            ctx.stroke();
+
+            // 5. 帶高光點的立體聖誕彩球
+            const balls = [
+                { bx: -width * 0.22, by: -height * 0.24, col: '#ff4d6d' },
+                { bx: width * 0.18, by: -height * 0.31, col: '#ffd166' },
+                { bx: -width * 0.12, by: -height * 0.51, col: '#38bdf8' },
+                { bx: width * 0.15, by: -height * 0.60, col: '#ff4d6d' },
+                { bx: -width * 0.05, by: -height * 0.77, col: '#ffd166' }
+            ];
+            balls.forEach((b, i) => {
+                const glow = 0.6 + 0.4 * Math.sin(time * 2.6 + i * 1.5);
+                ctx.save();
+                ctx.shadowColor = b.col;
+                ctx.shadowBlur = 5 * glow;
+                ctx.fillStyle = b.col;
+                ctx.beginPath();
+                ctx.arc(tx + b.bx, baseY + b.by, 2.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 球面小白點高光
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(tx + b.bx - 0.7, baseY + b.by - 0.7, 0.7, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 6. 樹頂立體四角星芒
+            if (hasStar) {
+                const sy = baseY - height - 5;
+                const pulse = 0.85 + 0.15 * Math.sin(time * 3);
+                ctx.save();
+                ctx.translate(tx, sy);
+                ctx.scale(pulse, pulse);
+                ctx.shadowColor = '#fde047';
+                ctx.shadowBlur = 8;
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath();
+                ctx.moveTo(0, -6);
+                ctx.quadraticCurveTo(0, 0, 5.5, 0);
+                ctx.quadraticCurveTo(0, 0, 0, 6);
+                ctx.quadraticCurveTo(0, 0, -5.5, 0);
+                ctx.quadraticCurveTo(0, 0, 0, -6);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
+            ctx.restore();
+        }
+
+        // ★ 高細節立體雪人（漸層圓潤雪球、針織圍巾、禮帽、樹枝手臂與旁側禮物盒）
+        function drawDetailedSnowman(sx, baseY) {
+            ctx.save();
+
+            // 1. 雪地接觸陰影
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+            ctx.beginPath();
+            ctx.ellipse(sx, baseY, 13, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 2. 樹枝手臂
+            ctx.strokeStyle = '#5c3a21';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            // 左手
+            ctx.moveTo(sx - 8, baseY - 12);
+            ctx.lineTo(sx - 16, baseY - 17);
+            ctx.moveTo(sx - 13, baseY - 15);
+            ctx.lineTo(sx - 15, baseY - 19);
+            // 右手
+            ctx.moveTo(sx + 8, baseY - 12);
+            ctx.lineTo(sx + 16, baseY - 16);
+            ctx.moveTo(sx + 13, baseY - 14.5);
+            ctx.lineTo(sx + 16, baseY - 18.5);
+            ctx.stroke();
+
+            // 3. 立體漸層雪球身體與頭部
+            const bodyGrad = ctx.createRadialGradient(sx - 3, baseY - 12, 2, sx, baseY - 10, 11);
+            bodyGrad.addColorStop(0, '#ffffff');
+            bodyGrad.addColorStop(0.75, '#f1f5f9');
+            bodyGrad.addColorStop(1, '#cbd5e1');
+            ctx.fillStyle = bodyGrad;
+            ctx.beginPath();
+            ctx.arc(sx, baseY - 10, 10.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            const headGrad = ctx.createRadialGradient(sx - 2, baseY - 25, 1.5, sx, baseY - 23, 7.5);
+            headGrad.addColorStop(0, '#ffffff');
+            headGrad.addColorStop(1, '#cbd5e1');
+            ctx.fillStyle = headGrad;
+            ctx.beginPath();
+            ctx.arc(sx, baseY - 23.5, 7.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 4. 煤球鈕扣
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.arc(sx + 1, baseY - 11.5, 1.1, 0, Math.PI * 2);
+            ctx.arc(sx + 1, baseY - 7.5, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 5. 紅綠雙色針織圍巾
+            ctx.strokeStyle = '#d90429';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(sx - 6, baseY - 17);
+            ctx.quadraticCurveTo(sx, baseY - 15.5, sx + 6, baseY - 17);
+            ctx.stroke();
+
+            // 垂墜圍巾尾端與金條紋
+            ctx.fillStyle = '#d90429';
+            ctx.fillRect(sx + 2.5, baseY - 16.5, 3.5, 7.5);
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(sx + 2.5, baseY - 12, 3.5, 1.5);
+
+            // 6. 胡蘿蔔長鼻子與微笑表情
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(sx + 2, baseY - 24);
+            ctx.lineTo(sx + 9, baseY - 22.8);
+            ctx.lineTo(sx + 2, baseY - 21.8);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(sx - 1.8, baseY - 25.2, 1.1, 0, Math.PI * 2);
+            ctx.arc(sx + 2.8, baseY - 25.2, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 7. 迷你紳士小禮帽（帶紅絲帶）
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(sx - 7, baseY - 30.5, 14, 2);
+            ctx.fillRect(sx - 4.5, baseY - 36.5, 9, 6);
+            ctx.fillStyle = '#e63946';
+            ctx.fillRect(sx - 4.5, baseY - 32, 9, 1.6);
+
+            // 8. 腳邊迷你聖誕禮物盒
+            ctx.fillStyle = '#e63946';
+            ctx.fillRect(sx + 11, baseY - 7, 7, 6.5);
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(sx + 14, baseY - 7, 1.4, 6.5);
+            ctx.fillRect(sx + 11, baseY - 4.2, 7, 1.4);
+
+            ctx.restore();
+        }
+
+        // ★ 童話薑餅小木屋（原木紋理、厚雪屋簷與冰柱、磚砌煙囪動態炊煙、花環木門與暖光格子窗）
+        function drawDetailedCozyCabin(cx, baseY, time) {
+            ctx.save();
+
+            // 1. 屋底融入雪地的暖黃光暈與陰影
+            const groundGlow = ctx.createRadialGradient(cx, baseY, 4, cx, baseY, 34);
+            groundGlow.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+            groundGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = groundGlow;
+            ctx.beginPath();
+            ctx.ellipse(cx, baseY, 34, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 2. 磚砌煙囪 + 動態裊裊上升炊煙
+            const chimX = cx + 10;
+            const chimTopY = baseY - 37;
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(chimX, chimTopY, 6.5, 13);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(chimX - 1, chimTopY - 1.5, 8.5, 2.5);
+
+            // 動態飄升的柔和炊煙圈
+            chimneySmoke.forEach(p => {
+                const progress = (time * 0.28 + p.offset) % 1;
+                const sy = chimTopY - 4 - progress * 24;
+                const sx = chimX + 3 + Math.sin(progress * Math.PI * 2 + time) * 4;
+                const sr = 2.2 + progress * 4.5;
+                const alpha = (1 - progress) * 0.32;
+
+                ctx.fillStyle = `rgba(241, 245, 249, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // 3. 原木木屋主體（帶橫向木條紋理）
+            const wallW = 40;
+            const wallH = 24;
+            const wallX = cx - wallW / 2;
+            const wallY = baseY - wallH;
+
+            const wallGrad = ctx.createLinearGradient(wallX, wallY, wallX, baseY);
+            wallGrad.addColorStop(0, '#7c4a27');
+            wallGrad.addColorStop(1, '#4a2811');
+            ctx.fillStyle = wallGrad;
+            ctx.fillRect(wallX, wallY, wallW, wallH);
+
+            // 橫向原木紋理線
+            ctx.strokeStyle = 'rgba(30, 15, 5, 0.45)';
+            ctx.lineWidth = 1;
+            for (let ly = wallY + 4; ly < baseY; ly += 4) {
+                ctx.beginPath();
+                ctx.moveTo(wallX, ly);
+                ctx.lineTo(wallX + wallW, ly);
+                ctx.stroke();
+            }
+
+            // 4. 拱形木門 + 迷你聖誕花環
+            const doorX = cx - 4.5;
+            const doorY = baseY - 14;
+            ctx.fillStyle = '#3b1d0c';
+            ctx.beginPath();
+            ctx.roundRect(doorX, doorY, 9, 14, [4.5, 4.5, 0, 0]);
+            ctx.fill();
+
+            // 門上小花環與紅蝴蝶結
+            ctx.strokeStyle = '#2b9348';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(cx, doorY + 6.5, 2.4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#e63946';
+            ctx.beginPath();
+            ctx.arc(cx, doorY + 4, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 5. 左右兩扇發暖光十字窗戶
+            const drawWindow = (wx, wy) => {
+                ctx.save();
+                ctx.shadowColor = '#facc15';
+                ctx.shadowBlur = 9;
+                ctx.fillStyle = '#fef08a';
+                ctx.fillRect(wx, wy, 8.5, 8.5);
+                ctx.shadowBlur = 0;
+
+                // 木窗框與十字窗格
+                ctx.strokeStyle = '#4a2811';
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(wx, wy, 8.5, 8.5);
+                ctx.beginPath();
+                ctx.moveTo(wx + 4.25, wy);
+                ctx.lineTo(wx + 4.25, wy + 8.5);
+                ctx.moveTo(wx, wy + 4.25);
+                ctx.lineTo(wx + 8.5, wy + 4.25);
+                ctx.stroke();
+                ctx.restore();
+            };
+            drawWindow(wallX + 4.5, wallY + 7);
+            drawWindow(wallX + wallW - 13, wallY + 7);
+
+            // 6. 雙層厚積雪斜屋頂 + 晶瑩垂掛冰柱
+            // 深色木屋簷底層
+            ctx.fillStyle = '#3b1d0c';
+            ctx.beginPath();
+            ctx.moveTo(cx - 25, wallY + 2);
+            ctx.lineTo(cx, baseY - 40);
+            ctx.lineTo(cx + 25, wallY + 2);
+            ctx.closePath();
+            ctx.fill();
+
+            // 圓潤蓬鬆白雪屋頂
+            const roofGrad = ctx.createLinearGradient(0, baseY - 42, 0, wallY + 3);
+            roofGrad.addColorStop(0, '#ffffff');
+            roofGrad.addColorStop(1, '#bae6fd');
+            ctx.fillStyle = roofGrad;
+            ctx.beginPath();
+            ctx.moveTo(cx - 26, wallY + 1);
+            ctx.quadraticCurveTo(cx - 12, baseY - 31, cx, baseY - 42);
+            ctx.quadraticCurveTo(cx + 12, baseY - 31, cx + 26, wallY + 1);
+            ctx.quadraticCurveTo(cx + 25, wallY + 5, cx + 21, wallY + 3);
+            ctx.lineTo(cx, baseY - 36);
+            ctx.lineTo(cx - 21, wallY + 3);
+            ctx.quadraticCurveTo(cx - 25, wallY + 5, cx - 26, wallY + 1);
+            ctx.closePath();
+            ctx.fill();
+
+            // 屋簷垂掛小冰柱
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+            [-21, -16, 16, 21].forEach((ix, idx) => {
+                const len = idx % 2 === 0 ? 4.5 : 3;
+                ctx.beginPath();
+                ctx.moveTo(cx + ix - 1, wallY + 2);
+                ctx.lineTo(cx + ix + 1, wallY + 2);
+                ctx.lineTo(cx + ix, wallY + 2 + len);
+                ctx.closePath();
+                ctx.fill();
+            });
+
+            ctx.restore();
+        }
+
+        // ★ 完整聖誕夜雪景背景層（極光 + 星空 + 遠景雪山 + 多層雪坡 + 精緻小鎮與彩燈）
+        function drawChristmasBackground(viewWidth, viewHeight, xmasOn) {
+            if (!xmasOn) return;
+            const time = Date.now() / 1000;
+
+            ctx.save();
+
+            // 1. 柔和極光光帶（橫跨夜空）
+            const auroraGrad = ctx.createLinearGradient(0, 0, viewWidth, 65);
+            auroraGrad.addColorStop(0, 'rgba(16, 185, 129, 0.02)');
+            auroraGrad.addColorStop(0.28, 'rgba(52, 211, 153, 0.14)');
+            auroraGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.11)');
+            auroraGrad.addColorStop(1, 'rgba(251, 191, 36, 0.04)');
+            ctx.fillStyle = auroraGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(viewWidth, 0);
+            ctx.lineTo(viewWidth, 55);
+            ctx.bezierCurveTo(viewWidth * 0.7, 76, viewWidth * 0.3, 34, 0, 62);
+            ctx.closePath();
+            ctx.fill();
+
+            // 2. 閃爍夜空星辰
+            bgStars.forEach(st => {
+                if (st.x > viewWidth) return;
+                const alpha = 0.25 + 0.7 * Math.abs(Math.sin(time * 1.4 + st.phase));
+                ctx.fillStyle = `rgba(254, 249, 195, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // 3. 右上方彎月與星光
+            const moonX = viewWidth - 62;
+            const moonY = 25;
+            ctx.fillStyle = '#fef08a';
+            ctx.shadowColor = '#fde047';
+            ctx.shadowBlur = 14;
+            ctx.beginPath();
+            ctx.arc(moonX, moonY, 10.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#0c1b42';
+            ctx.beginPath();
+            ctx.arc(moonX - 4.2, moonY - 2.8, 9, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 4. 遠景柔美連綿雪山（自然起伏曲線，取代生硬折線）
+            const mountainGrad = ctx.createLinearGradient(0, viewHeight - 55, 0, viewHeight);
+            mountainGrad.addColorStop(0, 'rgba(30, 58, 138, 0.55)');
+            mountainGrad.addColorStop(1, 'rgba(15, 23, 42, 0.85)');
+            ctx.fillStyle = mountainGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, viewHeight);
+            ctx.lineTo(0, viewHeight - 30);
+            ctx.bezierCurveTo(viewWidth * 0.12, viewHeight - 54, viewWidth * 0.22, viewHeight - 24, viewWidth * 0.38, viewHeight - 42);
+            ctx.bezierCurveTo(viewWidth * 0.54, viewHeight - 58, viewWidth * 0.68, viewHeight - 22, viewWidth * 0.84, viewHeight - 48);
+            ctx.bezierCurveTo(viewWidth * 0.92, viewHeight - 56, viewWidth * 0.97, viewHeight - 34, viewWidth, viewHeight - 28);
+            ctx.lineTo(viewWidth, viewHeight);
+            ctx.closePath();
+            ctx.fill();
+
+            // 5. 後層雪坡（增加景深層次）
+            ctx.fillStyle = '#93c5fd';
+            ctx.beginPath();
+            ctx.moveTo(0, viewHeight);
+            ctx.lineTo(0, viewHeight - 21);
+            ctx.bezierCurveTo(viewWidth * 0.3, viewHeight - 28, viewWidth * 0.6, viewHeight - 14, viewWidth, viewHeight - 22);
+            ctx.lineTo(viewWidth, viewHeight);
+            ctx.closePath();
+            ctx.fill();
+
+            // 6. 中景精緻小鎮與松樹群（錯落分布於雪坡上，完全不干擾中央文字）
+            // 左側樹林 + 精緻雪人
+            drawDetailedXmasTree(28, viewHeight - 13, 48, 28, time, true);
+            drawDetailedXmasTree(54, viewHeight - 14, 34, 21, time, false);
+            drawDetailedSnowman(84, viewHeight - 12);
+
+            // 中間點綴遠近小樹叢
+            drawDetailedXmasTree(viewWidth * 0.25, viewHeight - 13, 25, 16, time, false);
+            drawDetailedXmasTree(viewWidth * 0.71, viewHeight - 13, 27, 17, time, false);
+
+            // 右側童話薑餅小木屋 + 聖誕大樹群
+            drawDetailedCozyCabin(viewWidth - 122, viewHeight - 12);
+            drawDetailedXmasTree(viewWidth - 76, viewHeight - 12, 52, 30, time, true);
+            drawDetailedXmasTree(viewWidth - 44, viewHeight - 12, 37, 22, time, false);
+
+            // 7. 前景鬆軟積雪（覆蓋物件底部邊緣，與畫面自然融合）
+            const frontSnowGrad = ctx.createLinearGradient(0, viewHeight - 18, 0, viewHeight);
+            frontSnowGrad.addColorStop(0, '#f0f9ff');
+            frontSnowGrad.addColorStop(0.55, '#bae6fd');
+            frontSnowGrad.addColorStop(1, '#7dd3fc');
+            ctx.fillStyle = frontSnowGrad;
+
+            ctx.beginPath();
+            ctx.moveTo(0, viewHeight);
+            ctx.lineTo(0, viewHeight - 12);
+            ctx.bezierCurveTo(viewWidth * 0.22, viewHeight - 18, viewWidth * 0.48, viewHeight - 8, viewWidth * 0.74, viewHeight - 15);
+            ctx.bezierCurveTo(viewWidth * 0.88, viewHeight - 18, viewWidth * 0.95, viewHeight - 10, viewWidth, viewHeight - 13);
+            ctx.lineTo(viewWidth, viewHeight);
+            ctx.closePath();
+            ctx.fill();
+
+            // 8. 頂部橫跨全幅的高質感玻璃聖誕彩燈串（雙股垂墜電線 + 柔和光暈燈泡）
+            const spanW = 120; // 每一段電線懸垂的寬度
+            const topAnchorY = 1;
+            const sagDepth = 11;
+
+            // 8-1. 繪製平滑的雙股自然垂墜電線（告別鋸齒折線）
+            ctx.lineCap = 'round';
+            // 主電線（深墨綠棕）
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            for (let x = 0; x < viewWidth + spanW; x += spanW) {
+                ctx.moveTo(x, topAnchorY);
+                ctx.quadraticCurveTo(x + spanW / 2, topAnchorY + sagDepth * 2, x + spanW, topAnchorY);
+            }
+            ctx.stroke();
+
+            // 纏繞細金線（增添微光質感）
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            for (let x = 0; x < viewWidth + spanW; x += spanW) {
+                ctx.moveTo(x, topAnchorY + 0.5);
+                ctx.quadraticCurveTo(x + spanW / 2, topAnchorY + sagDepth * 2 - 1.5, x + spanW, topAnchorY + 0.5);
+            }
+            ctx.stroke();
+
+            // 8-2. 沿著垂墜弧線計算精準燈泡座標並繪製玻璃燈泡
+            const bulbThemes = [
+                { core: '#fffbeb', mid: '#fbbf24', glow: 'rgba(251, 191, 36, 0.55)' },  // 暖香檳金
+                { core: '#fff1f2', mid: '#f43f5e', glow: 'rgba(244, 63, 94, 0.50)' },   // 聖誕紅寶石
+                { core: '#f0f9ff', mid: '#38bdf8', glow: 'rgba(56, 189, 248, 0.48)' },  // 冰晶藍
+                { core: '#ecfdf5', mid: '#34d399', glow: 'rgba(52, 211, 153, 0.48)' }   // 森林翠綠
+            ];
+
+            // 每段弧線放置 3 顆燈泡（t = 0.22, 0.50, 0.78），錯落有致
+            const tPositions = [0.22, 0.50, 0.78];
+            let globalBulbIdx = 0;
+
+            for (let startX = 0; startX < viewWidth; startX += spanW) {
+                const p0x = startX, p0y = topAnchorY;
+                const p1x = startX + spanW / 2, p1y = topAnchorY + sagDepth * 2;
+                const p2x = startX + spanW, p2y = topAnchorY;
+
+                for (let j = 0; j < tPositions.length; j++) {
+                    const t = tPositions[j];
+                    const invT = 1 - t;
+                    // 二次貝茲曲線精準座標與切線角度
+                    const bx = invT * invT * p0x + 2 * invT * t * p1x + t * t * p2x;
+                    const by = invT * invT * p0y + 2 * invT * t * p1y + t * t * p2y;
+
+                    if (bx > viewWidth - 10) continue;
+
+                    // 計算切線斜率，讓燈泡自然微微順著電線傾斜
+                    const dx = 2 * invT * (p1x - p0x) + 2 * t * (p2x - p1x);
+                    const dy = 2 * invT * (p1y - p0y) + 2 * t * (p2y - p1y);
+                    const tangentAngle = Math.atan2(dy, dx) * 0.35;
+
+                    const theme = bulbThemes[globalBulbIdx % bulbThemes.length];
+                    const pulse = 0.62 + 0.38 * Math.sin(time * 2.6 + globalBulbIdx * 1.15);
+
+                    ctx.save();
+                    ctx.translate(bx, by);
+                    ctx.rotate(tangentAngle);
+
+                    // A. 外層柔和環境大光暈（營造溫暖氛圍）
+                    const haloR = 13 * pulse;
+                    const haloGrad = ctx.createRadialGradient(0, 6, 0.5, 0, 6, haloR);
+                    haloGrad.addColorStop(0, theme.glow);
+                    haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.fillStyle = haloGrad;
+                    ctx.beginPath();
+                    ctx.arc(0, 6, haloR, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // B. 金屬燈座（古銅金小圓柱）
+                    ctx.fillStyle = '#475569';
+                    ctx.fillRect(-2, -1, 4, 3.2);
+                    ctx.fillStyle = '#fbbf24';
+                    ctx.fillRect(-1.5, 1.5, 3, 1);
+
+                    // C. 水滴形玻璃燈罩
+                    const bulbGrad = ctx.createRadialGradient(-0.8, 5.5, 0.4, 0, 6.5, 4.5);
+                    bulbGrad.addColorStop(0, theme.core);
+                    bulbGrad.addColorStop(0.55, theme.mid);
+                    bulbGrad.addColorStop(1, 'rgba(15, 23, 42, 0.6)');
+
+                    ctx.globalAlpha = 0.75 + 0.25 * pulse;
+                    ctx.fillStyle = bulbGrad;
+                    ctx.beginPath();
+                    ctx.moveTo(-1.6, 2.5);
+                    ctx.bezierCurveTo(-3.6, 5.2, -3.4, 9.5, 0, 10.2);
+                    ctx.bezierCurveTo(3.4, 9.5, 3.6, 5.2, 1.6, 2.5);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // D. 玻璃表面高光反光點（增加通透質感）
+                    ctx.globalAlpha = 0.9;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.ellipse(-1.1, 5.2, 0.7, 1.4, -0.25, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.restore();
+                    globalBulbIdx++;
+                }
+            }
+
+            ctx.restore();
+        }
+
+        // -------------------------------------------------------------------------
+        // 4. 精緻立體浮雕聖誕文字渲染（過期後自動切換回平日純白字體）
+        // -------------------------------------------------------------------------
+        function drawMiniSantaHat(hx, hy) {
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetY = 2;
+
+            // 絲絨紅立體漸層帽身
+            const hatGrad = ctx.createLinearGradient(hx - 14, hy - 18, hx + 16, hy + 6);
+            hatGrad.addColorStop(0, '#ff4d6d');
+            hatGrad.addColorStop(0.55, '#d90429');
+            hatGrad.addColorStop(1, '#800f2f');
+
+            ctx.fillStyle = hatGrad;
+            ctx.beginPath();
+            ctx.moveTo(hx - 14, hy + 4);
+            ctx.quadraticCurveTo(hx - 2, hy - 20, hx + 18, hy - 5);
+            ctx.quadraticCurveTo(hx + 11, hy + 3, hx + 7, hy + 5);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+
+            // 蓬鬆絨毛白帽沿（帶淡淡藍灰立體陰影）
+            const furGrad = ctx.createLinearGradient(0, hy, 0, hy + 8);
+            furGrad.addColorStop(0, '#ffffff');
+            furGrad.addColorStop(1, '#cbd5e1');
+            ctx.fillStyle = furGrad;
+            ctx.beginPath();
+            ctx.roundRect(hx - 16, hy + 1, 25, 7, 3.5);
+            ctx.fill();
+
+            // 頂端白毛球
+            ctx.beginPath();
+            ctx.arc(hx + 19, hy - 4, 4.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawShadowText(text, x, y, font, fillStyle = '#ffffff', shadowColor = '#060d24') {
+            ctx.font = font;
+            ctx.fillStyle = shadowColor;
+            ctx.fillText(text, x + 3, y + 3.5);
+            ctx.fillStyle = fillStyle;
+            ctx.fillText(text, x, y);
+        }
+
+        function drawCenteredFestiveString(text, centerX, centerY, fontSize, xmasOn) {
+            const font = `400 ${fontSize}px ${FONT_FAMILY}`;
+            ctx.font = font;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            const totalW = ctx.measureText(text).width;
+            let curX = centerX - totalW / 2;
+
+            // ★ 若已超過聖誕結束日期，自動退回平日標準純白時鐘樣式
+            if (!xmasOn) {
+                drawShadowText(text, curX, centerY, font, '#ffffff', '#0a173d');
+                return;
+            }
+
+            const topY = centerY - fontSize * 0.38;
+            const botY = centerY + fontSize * 0.38;
+            const weekdayStartIdx = text.indexOf('星期');
+
+            for (let i = 0; i < text.length; i++) {
+                const ch = text[i];
+                const charW = ctx.measureText(ch).width;
+
+                if (ch === ' ') {
+                    curX += charW;
+                    continue;
+                }
+
+                // 閃爍暖金寶石冒號 ':'
+                if (ch === ':') {
+                    const cx = curX + charW / 2;
+                    const isLit = Math.floor(Date.now() / 500) % 2 === 0;
+                    ctx.save();
+                    ctx.shadowColor = isLit ? '#ffd166' : 'rgba(255, 209, 102, 0.35)';
+                    ctx.shadowBlur = isLit ? 12 : 3;
+
+                    [-13, 13].forEach(offsetY => {
+                        const dotGrad = ctx.createRadialGradient(cx - 1.5, centerY + offsetY - 1.5, 1, cx, centerY + offsetY, 5.5);
+                        dotGrad.addColorStop(0, '#ffffff');
+                        dotGrad.addColorStop(0.5, isLit ? '#ffd166' : '#f4a261');
+                        dotGrad.addColorStop(1, isLit ? '#b45309' : '#78350f');
+                        ctx.fillStyle = dotGrad;
+                        ctx.beginPath();
+                        ctx.arc(cx, centerY + offsetY, 5.2, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                    ctx.restore();
+                    curX += charW;
+                    continue;
+                }
+
+                const isDateUnit = ['年', '月', '日'].includes(ch);
+                const isWeekday = weekdayStartIdx !== -1 && i >= weekdayStartIdx && i <= weekdayStartIdx + 2;
+
+                ctx.save();
+                ctx.lineJoin = 'round';
+                ctx.miterLimit = 2;
+
+                // 1. 底層厚實立體投影（讓字體徹底浮出雪景）
+                ctx.fillStyle = 'rgba(3, 8, 24, 0.92)';
+                ctx.fillText(ch, curX + 3, centerY + 4.5);
+
+                // 2. 外層深海藍粗描邊（增強文字與背景的邊界清晰度）
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = '#07122e';
+                ctx.strokeText(ch, curX, centerY);
+
+                // 3. 依字元角色套用三色節日漸層填充 + 暖金外發光
+                const grad = ctx.createLinearGradient(curX, topY, curX, botY);
+                if (isDateUnit) {
+                    // 香檳暖金漸層（年、月、日）
+                    grad.addColorStop(0, '#fffbeb');
+                    grad.addColorStop(0.45, '#fcd34d');
+                    grad.addColorStop(1, '#d97706');
+                    ctx.shadowColor = 'rgba(251, 191, 36, 0.45)';
+                    ctx.shadowBlur = 8;
+                } else if (isWeekday) {
+                    // 聖誕絲絨紅漸層（星期一）
+                    grad.addColorStop(0, '#ff8fa3');
+                    grad.addColorStop(0.5, '#e63946');
+                    grad.addColorStop(1, '#9e001c');
+                    ctx.shadowColor = 'rgba(255, 77, 109, 0.4)';
+                    ctx.shadowBlur = 8;
+                } else {
+                    // 霜雪珍珠白漸層（日期與時間數字）
+                    grad.addColorStop(0, '#ffffff');
+                    grad.addColorStop(0.6, '#f8fafc');
+                    grad.addColorStop(1, '#cbd5e1');
+                    ctx.shadowColor = 'rgba(255, 243, 176, 0.32)';
+                    ctx.shadowBlur = 7;
+                }
+
+                ctx.fillStyle = grad;
+                ctx.fillText(ch, curX, centerY);
+                ctx.shadowBlur = 0;
+
+                // 4. 內層精緻高光勾邊（營造立體浮雕金屬/糖霜邊緣）
+                ctx.lineWidth = 1.4;
+                if (isDateUnit) {
+                    ctx.strokeStyle = '#fef3c7';
+                } else if (isWeekday) {
+                    ctx.strokeStyle = '#ffd166'; // 紅字配金邊，極具聖誕節慶感
+                } else {
+                    ctx.strokeStyle = '#ffffff';
+                }
+                ctx.strokeText(ch, curX, centerY);
+
+                // 5. 頂部微光玻璃高光帶（只覆蓋上半部 42% 區域，增加立體光澤）
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(curX - 2, topY - 4, charW + 4, (botY - topY) * 0.44);
+                ctx.clip();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+                ctx.fillText(ch, curX, centerY);
+                ctx.restore();
+
+                // 6. 首字戴上立體絲絨聖誕帽
+                if (i === 0) {
+                    drawMiniSantaHat(curX + charW * 0.48, topY + 2);
+                }
+
+                ctx.restore();
+                curX += charW;
+            }
+        }
+
+        function drawRoundRect(x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + w, y, x + w, y + h, r);
+            ctx.arcTo(x + w, y + h, x, y + h, r);
+            ctx.arcTo(x, y + h, x, y, r);
+            ctx.arcTo(x, y, x + w, y, r);
+            ctx.closePath();
+        }
 
         function setupAutoResize() {
             const container = document.getElementById('weather-card');
@@ -149,63 +996,22 @@
 
         function formatCurrentTime() {
             const now = new Date();
-            return `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日　${getChineseDay(now.getDay())}　${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+            return `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日 ${getChineseDay(now.getDay())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
         }
 
-        // 取得明天日期的 YYYYMMDD 字串（例如 20261116），用於精準比對天文台 fnd 預報日期
-            function getTomorrowDateStr() {
-                const tomorrow = new Date();
-                tomorrow.setDate(tomorrow.getDate() + 1);
-                const yyyy = tomorrow.getFullYear();
-                const mm = pad(tomorrow.getMonth() + 1);
-                const dd = pad(tomorrow.getDate());
-                return `${yyyy}${mm}${dd}`;
-            }
-
-        // 繪製帶立體陰影的清晰文字
-        function drawShadowText(text, x, y, font, fillStyle = '#ffffff', shadowColor = '#0a173d') {
-            ctx.font = font;
-            ctx.fillStyle = shadowColor;
-            ctx.fillText(text, x + 3, y + 3);
-            ctx.fillStyle = fillStyle;
-            ctx.fillText(text, x, y);
+        function getTomorrowDateStr() {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            return `${tomorrow.getFullYear()}${pad(tomorrow.getMonth() + 1)}${pad(tomorrow.getDate())}`;
         }
 
-        // 繪製圓角矩形輔助函式
-        function drawRoundRect(x, y, w, h, r) {
-            ctx.beginPath();
-            ctx.moveTo(x + r, y);
-            ctx.arcTo(x + w, y, x + w, y + h, r);
-            ctx.arcTo(x + w, y + h, x, y + h, r);
-            ctx.arcTo(x, y + h, x, y, r);
-            ctx.arcTo(x, y, x + w, y, r);
-            ctx.closePath();
-        }
-
-        // 計算畫面 3（明日詳細預報）右側滾動內容總寬度
         function measureTomorrowContentWidth() {
             ctx.font = `400 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const part1 = `氣溫: `;
+            const w1 = ctx.measureText(`氣溫:   |  濕度:   |  ${tomorrowWeatherDesc}`).width;
             ctx.font = `900 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const part2 = `${tomorrowMinTemp} - ${tomorrowMaxTemp}`;
-            ctx.font = `400 ${MAIN_FONT_SIZE - 10}px ${FONT_FAMILY}`;
-            const part3 = `°C`;
-            ctx.font = `400 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const part4 = `  |  濕度: `;
-            ctx.font = `900 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const part5 = `${tomorrowMinrh} - ${tomorrowMaxrh}`;
-            ctx.font = `400 ${MAIN_FONT_SIZE - 10}px ${FONT_FAMILY}`;
-            const part6 = `%`;
-            ctx.font = `400 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const part7 = `  |  ${tomorrowWeatherDesc}`;
-
-            ctx.font = `400 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const w1 = ctx.measureText(part1 + part4 + part7).width;
-            ctx.font = `900 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
-            const w2 = ctx.measureText(part2 + part5).width;
-            ctx.font = `400 ${MAIN_FONT_SIZE - 10}px ${FONT_FAMILY}`;
-            const w3 = ctx.measureText(part3 + part6).width;
-
+            const w2 = ctx.measureText(`${tomorrowMinTemp} - ${tomorrowMaxTemp}${tomorrowMinrh} - ${tomorrowMaxrh}`).width;
+            ctx.font = `400 ${MAIN_FONT_SIZE - 12}px ${FONT_FAMILY}`;
+            const w3 = ctx.measureText(`°C%`).width;
             return w1 + w2 + w3;
         }
 
@@ -219,7 +1025,7 @@
             if (slideState === 3 && !hasFetchError) {
                 const dpr = window.devicePixelRatio || 1;
                 const viewWidth = canvas.width / dpr;
-                const pinnedBadgeWidth = 175; // 左側固定「明日 + 圖示」徽章寬度
+                const pinnedBadgeWidth = 163;
                 const availableTrackWidth = viewWidth - (EDGE_PADDING_PX * 2) - pinnedBadgeWidth;
                 const contentWidth = measureTomorrowContentWidth();
 
@@ -230,23 +1036,22 @@
         }
 
         // -------------------------------------------------------------------------
-        // 4. 各畫面繪製邏輯
+        // 5. 各畫面繪製邏輯 (維持原有組件與功能完全不變)
         // -------------------------------------------------------------------------
-        function renderSlide0_Clock(viewWidth, viewHeight) {
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            drawShadowText(
+        function renderSlide0_Clock(viewWidth, viewHeight, xmasOn) {
+            drawCenteredFestiveString(
                 formatCurrentTime(),
                 viewWidth / 2,
                 viewHeight / 2 + 2,
-                `400 ${TIME_FONT_SIZE}px ${FONT_FAMILY}`
+                TIME_FONT_SIZE,
+                xmasOn
             );
         }
 
         function renderSlide1_CurrentWeather(viewWidth, viewHeight) {
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            const centerY = viewHeight / 2 + 2;
+            const centerY = viewHeight / 2;
 
             if (hasFetchError) {
                 ctx.textAlign = 'center';
@@ -254,7 +1059,6 @@
                 return;
             }
 
-            // 計算整體置中起始 X
             ctx.font = `400 ${MAIN_FONT_SIZE}px ${FONT_FAMILY}`;
             const wTempLabel = ctx.measureText('氣溫: ').width;
             const wHumLabel = ctx.measureText('  濕度: ').width;
@@ -265,11 +1069,11 @@
             const wUnitC = ctx.measureText('°C').width;
             const wUnitP = ctx.measureText('%').width;
 
-            const iconSize = 75;
-            const warnSize = 72;
+            const iconSize = 64;
+            const warnSize = 52;
             const totalW = wTempLabel + wTempVal + wUnitC + wHumLabel + wHumVal + wUnitP
                 + (currentIconImg ? iconSize + 16 : 0)
-                + (warningImgList.length > 0 ? warningImgList.length * (warnSize + 10) + 12 : 0);
+                + (warningImgList.length > 0 ? warningImgList.length * (warnSize + 8) + 12 : 0);
 
             let curX = (viewWidth - totalW) / 2;
 
@@ -295,9 +1099,7 @@
 
             if (warningImgList.length > 0) {
                 curX += 12;
-                const nowMs = Date.now();
-                const flashOn = Math.floor(nowMs / 750) % 2 === 0;
-
+                const flashOn = Math.floor(Date.now() / 750) % 2 === 0;
                 for (let i = 0; i < warningImgList.length; i++) {
                     const wItem = warningImgList[i];
                     const wy = (viewHeight - warnSize) / 2;
@@ -317,7 +1119,7 @@
                         ctx.lineWidth = 3;
                         ctx.strokeRect(curX - 2, wy - 2, warnSize + 4, warnSize + 4);
                     }
-                    curX += warnSize + 10;
+                    curX += warnSize + 8;
                 }
             }
         }
@@ -334,14 +1136,13 @@
             ctx.scale(scale, scale);
 
             const titleText = '明日天氣預報';
-            // Smaller font size (54px) so it fits comfortably inside the 121px height
             const titleFont = `400 54px ${FONT_FAMILY}`;
             ctx.font = titleFont;
             const textW = ctx.measureText(titleText).width;
             const iconSize = tomorrowIconImg ? 48 : 0;
             const gap = tomorrowIconImg ? 14 : 0;
             const boxW = textW + iconSize + gap + 56;
-            const boxH = 74; // Reduced from 96px to 74px so it never overflows vertically
+            const boxH = 74;
 
             const grad = ctx.createLinearGradient(0, -boxH / 2, 0, boxH / 2);
             grad.addColorStop(0, '#1b367d');
@@ -368,7 +1169,7 @@
         }
 
         function renderSlide3_TomorrowDetail(viewWidth, viewHeight) {
-            const centerY = viewHeight / 2 + 2;
+            const centerY = viewHeight / 2;
 
             if (hasFetchError) {
                 ctx.textAlign = 'center';
@@ -384,7 +1185,6 @@
             const trackStartX = badgeX + badgeW + 18;
             const trackWidth = viewWidth - trackStartX - EDGE_PADDING_PX;
 
-            // 1. 裁切並繪製右側滾動軌道內容
             ctx.save();
             ctx.beginPath();
             ctx.rect(trackStartX, 0, trackWidth, viewHeight);
@@ -418,7 +1218,6 @@
             }
             ctx.restore();
 
-            // 2. 繪製左側固定「明日 + 天氣圖示」金邊徽章
             const grad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
             grad.addColorStop(0, '#1b367d');
             grad.addColorStop(1, '#0d1c47');
@@ -435,19 +1234,31 @@
             drawShadowText('明日', badgeX + 12, centerY + 1, `400 34px ${FONT_FAMILY}`, '#ffe082', '#08112e');
 
             if (tomorrowIconImg) {
-                const miniIcon = 54;
+                const miniIcon = 46;
                 ctx.drawImage(tomorrowIconImg, badgeX + badgeW - miniIcon - 10, (viewHeight - miniIcon) / 2, miniIcon, miniIcon);
             }
         }
 
         // -------------------------------------------------------------------------
-        // 5. 主渲染循環 (requestAnimationFrame + deltaTime 零掉幀引擎)
+        // 6. 主渲染循環
         // -------------------------------------------------------------------------
+        const cardEl = document.getElementById('weather-card');
+        let lastXmasState = null;
+
         function renderLoop(timestamp) {
             if (!lastTimestamp) lastTimestamp = timestamp;
             let deltaTime = (timestamp - lastTimestamp) / 1000;
             lastTimestamp = timestamp;
             if (deltaTime > 0.1) deltaTime = 0.1;
+
+            // 即時檢查目前是否在聖誕期間內，並自動切換外框底色樣式
+            const xmasOn = isChristmasActive();
+            if (xmasOn !== lastXmasState) {
+                lastXmasState = xmasOn;
+                if (cardEl) {
+                    cardEl.classList.toggle('xmas-active', xmasOn);
+                }
+            }
 
             const dpr = window.devicePixelRatio || 1;
             const viewWidth = canvas.width / dpr;
@@ -456,7 +1267,11 @@
             ctx.clearRect(0, 0, viewWidth, viewHeight);
             phaseTimer += deltaTime;
 
-            // 狀態機時間推演
+            // 1. 背景層：僅在聖誕期間繪製精細雪景與飄雪
+            drawChristmasBackground(viewWidth, viewHeight, xmasOn);
+            updateAndDrawSnow(viewWidth, viewHeight, deltaTime, xmasOn);
+
+            // 2. 狀態機推演 (維持不變)
             if (animPhase === 'FADE_IN') {
                 fadeAlpha = Math.min(1, phaseTimer / FADE_DURATION_SEC);
                 if (phaseTimer >= FADE_DURATION_SEC) {
@@ -465,7 +1280,7 @@
                     phaseTimer = 0;
                 }
             } else if (animPhase === 'HOLD_START') {
-                const holdTime = slideState === 0 ? 60 : (slideState === 1 ? 20 : (slideState === 2 ? 4.0 : (targetScrollX < 0 ? 1.2 : 12)));
+                const holdTime = slideState === 0 ? 60 : (slideState === 1 ? 20 : (slideState === 2 ? 3.0 : (targetScrollX < 0 ? 1.2 : 12)));
                 if (phaseTimer >= holdTime) {
                     phaseTimer = 0;
                     if (slideState === 3 && targetScrollX < 0) {
@@ -494,12 +1309,12 @@
                 }
             }
 
-            // 繪製當前畫面
+            // 3. 前景文字層
             ctx.save();
             ctx.globalAlpha = fadeAlpha;
 
             if (slideState === 0) {
-                renderSlide0_Clock(viewWidth, viewHeight);
+                renderSlide0_Clock(viewWidth, viewHeight, xmasOn);
             } else if (slideState === 1) {
                 renderSlide1_CurrentWeather(viewWidth, viewHeight);
             } else if (slideState === 2) {
@@ -513,7 +1328,7 @@
         }
 
         // -------------------------------------------------------------------------
-        // 6. 香港天文台數據抓取與圖片預載
+        // 7. 香港天文台數據抓取 (維持不變)
         // -------------------------------------------------------------------------
         async function fetchWithFallback(url) {
             try {
@@ -538,7 +1353,6 @@
                 const warnData = await warnRes.json();
                 const fndData = await fndRes.json();
 
-                // 即時氣溫與濕度
                 if (rhrData?.temperature?.data) {
                     const tempArray = rhrData.temperature.data;
                     const hkoTemp = tempArray.find(item => item.place === "筲箕灣") || tempArray[0];
@@ -551,7 +1365,6 @@
                     currentIconImg = await loadImageCached(`https://www.hko.gov.hk/images/HKOWxIconOutline/pic${rhrData.icon[0]}.png`);
                 }
 
-                // 明日預報（透過 forecastDate 比對明天日期，避免上午抓到「今日」預報）
                 if (fndData?.weatherForecast?.length > 0) {
                     const tomorrowStr = getTomorrowDateStr();
                     const tData = fndData.weatherForecast.find(item => item.forecastDate === tomorrowStr)
@@ -570,7 +1383,6 @@
                     }
                 }
 
-                // 警告圖示預載
                 const newWarnImgs = [];
                 if (warnData && Object.keys(warnData).length > 0) {
                     let count = 0;
@@ -599,11 +1411,6 @@
         window.addEventListener('DOMContentLoaded', async () => {
             setupAutoResize();
             await fetchWeatherData();
-            if (slideState === 3) {
-                // 初始化計算首次是否需要滾動
-                slideState = 2;
-                switchToNextSlide();
-            }
             requestAnimationFrame(renderLoop);
             setInterval(fetchWeatherData, 200000);
         });
