@@ -641,22 +641,178 @@
             ctx.closePath();
             ctx.fill();
 
-            // 6. 中景精緻小鎮與松樹群（錯落分布於雪坡上，完全不干擾中央文字）
-            // 左側樹林 + 精緻雪人
-            drawDetailedXmasTree(28, viewHeight - 13, 48, 28, time, true);
-            drawDetailedXmasTree(54, viewHeight - 14, 34, 21, time, false);
-            drawDetailedSnowman(84, viewHeight - 12);
+            // 5-1. 遠空微縮聖誕老人與馴鹿雪橇剪影（於左側雪山上方緩緩飛過）
+            const sleighX = ((time * 18) % (viewWidth + 240)) - 120;
+            const sleighY = 26 + Math.sin(time * 2) * 3;
+            ctx.save();
+            ctx.translate(sleighX, sleighY);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+            // 雪橇
+            ctx.beginPath();
+            ctx.moveTo(-26, 4);
+            ctx.quadraticCurveTo(-18, 8, -8, 4);
+            ctx.lineTo(-10, -2);
+            ctx.lineTo(-24, -1);
+            ctx.closePath();
+            ctx.fill();
+            // 聖誕老人輪廓
+            ctx.beginPath();
+            ctx.arc(-17, -4, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            // 韁繩與兩隻奔跑馴鹿
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(-10, 0);
+            ctx.lineTo(14, -2);
+            ctx.stroke();
+            [2, 14].forEach((rx, idx) => {
+                const bob = Math.sin(time * 8 + idx) * 1.5;
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+                ctx.beginPath();
+                ctx.ellipse(rx, -1 + bob, 4.2, 2.1, -0.2, 0, Math.PI * 2);
+                ctx.arc(rx + 3.5, -3.5 + bob, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+                // 領頭馴鹿紅鼻子微光
+                if (idx === 1) {
+                    ctx.fillStyle = '#ff4d6d';
+                    ctx.beginPath();
+                    ctx.arc(rx + 5.2, -3.5 + bob, 1.1, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            ctx.restore();
 
-            // 中間點綴遠近小樹叢
+            // 6. 中景精緻小鎮與豐富雪地元素（錯落分布於雪坡上，完全不干擾中央文字）
+            // 輔助小元件：斜插紅白拐杖糖
+            const drawCandyCane = (cx, cy, angle) => {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(angle);
+                ctx.lineCap = 'round';
+                ctx.lineWidth = 3.6;
+                // 白色底桿
+                ctx.strokeStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, -13);
+                ctx.arc(3.5, -13, 3.5, Math.PI, 0, false);
+                ctx.stroke();
+                // 紅色斜紋
+                ctx.strokeStyle = '#e63946';
+                ctx.setLineDash([2.5, 2.5]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                // 迷你綠蝴蝶結
+                ctx.fillStyle = '#2b9348';
+                ctx.beginPath();
+                ctx.arc(0, -7, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            };
+
+            // 輔助小元件：復古暖光雪地街燈
+            const drawStreetLamp = (lx, ly) => {
+                ctx.save();
+                // 雪地暖光倒影
+                const lampGlow = ctx.createRadialGradient(lx, ly - 24, 1, lx, ly - 24, 18);
+                lampGlow.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+                lampGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                ctx.fillStyle = lampGlow;
+                ctx.beginPath();
+                ctx.arc(lx, ly - 24, 18, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 燈柱
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(lx, ly);
+                ctx.lineTo(lx, ly - 22);
+                ctx.stroke();
+                // 燈罩與發光燈芯
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath();
+                ctx.moveTo(lx - 3, ly - 22);
+                ctx.lineTo(lx + 3, ly - 22);
+                ctx.lineTo(lx + 2, ly - 27);
+                ctx.lineTo(lx - 2, ly - 27);
+                ctx.closePath();
+                ctx.fill();
+                // 燈頂帽與小雪點
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.moveTo(lx - 4, ly - 27);
+                ctx.lineTo(lx, ly - 30);
+                ctx.lineTo(lx + 4, ly - 27);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            };
+
+            // 輔助小元件：立體聖誕禮物盒堆
+            const drawGiftCluster = (gx, gy) => {
+                const gifts = [
+                    { dx: 0, w: 9, h: 8, box: '#e63946', ribbon: '#ffd166' },
+                    { dx: 8, w: 7, h: 6.5, box: '#2b9348', ribbon: '#ffffff' },
+                    { dx: 4, w: 6, h: 5.5, box: '#38bdf8', ribbon: '#ff4d6d', dy: -6 }
+                ];
+                gifts.forEach(g => {
+                    const x = gx + g.dx;
+                    const y = gy - g.h + (g.dy || 0);
+                    ctx.fillStyle = g.box;
+                    ctx.fillRect(x, y, g.w, g.h);
+                    ctx.fillStyle = g.ribbon;
+                    ctx.fillRect(x + g.w / 2 - 0.8, y, 1.6, g.h);
+                    ctx.fillRect(x, y + g.h / 2 - 0.8, g.w, 1.6);
+                });
+            };
+
+            // 輔助小元件：覆雪矮木柵欄
+            const drawSnowFence = (fx, fy, count) => {
+                ctx.save();
+                ctx.fillStyle = '#5c3a21';
+                // 橫木
+                ctx.fillRect(fx, fy - 7, count * 9, 1.8);
+                ctx.fillRect(fx, fy - 3.5, count * 9, 1.8);
+                // 豎木樁與頂端小雪帽
+                for (let k = 0; k < count; k++) {
+                    const px = fx + k * 9;
+                    ctx.fillStyle = '#4a2811';
+                    ctx.fillRect(px, fy - 10, 2.5, 10);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(px + 1.25, fy - 10, 1.6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            };
+
+            // --- 左側區域組合：松樹群 + 拐杖糖 + 精緻雪人 + 街燈 ---
+            drawDetailedXmasTree(26, viewHeight - 13, 48, 28, time, true);
+            drawDetailedXmasTree(52, viewHeight - 14, 34, 21, time, false);
+            drawCandyCane(66, viewHeight - 11, -0.22);
+            drawDetailedSnowman(86, viewHeight - 12);
+            drawStreetLamp(114, viewHeight - 12);
+
+            // --- 中間點綴區域：小樹叢 + 禮物盒 + 拐杖糖 ---
             drawDetailedXmasTree(viewWidth * 0.25, viewHeight - 13, 25, 16, time, false);
+            drawGiftCluster(viewWidth * 0.25 + 10, viewHeight - 12);
+
+            drawCandyCane(viewWidth * 0.50, viewHeight - 10, 0.2);
+            drawGiftCluster(viewWidth * 0.71 - 18, viewHeight - 12);
             drawDetailedXmasTree(viewWidth * 0.71, viewHeight - 13, 27, 17, time, false);
 
-            // 右側童話薑餅小木屋 + 聖誕大樹群
-            drawDetailedCozyCabin(viewWidth - 122, viewHeight - 12);
-            drawDetailedXmasTree(viewWidth - 76, viewHeight - 12, 52, 30, time, true);
-            drawDetailedXmasTree(viewWidth - 44, viewHeight - 12, 37, 22, time, false);
+            // --- 右側區域組合：覆雪木柵欄 + 街燈 + 童話薑餅小木屋 + 大聖誕樹群 ---
+            drawSnowFence(viewWidth - 188, viewHeight - 11, 5);
+            drawStreetLamp(viewWidth - 148, viewHeight - 12);
+            drawDetailedCozyCabin(viewWidth - 118, viewHeight - 12, time);
+            drawGiftCluster(viewWidth - 96, viewHeight - 11);
+            drawDetailedXmasTree(viewWidth - 72, viewHeight - 12, 52, 30, time, true);
+            drawDetailedXmasTree(viewWidth - 40, viewHeight - 12, 37, 22, time, false);
+            drawCandyCane(viewWidth - 22, viewHeight - 11, 0.25);
 
-            // 7. 前景鬆軟積雪（覆蓋物件底部邊緣，與畫面自然融合）
+            // 7. 前景鬆軟積雪（覆蓋物件底部邊緣，並加上雪地小腳印與冰晶反光）
             const frontSnowGrad = ctx.createLinearGradient(0, viewHeight - 18, 0, viewHeight);
             frontSnowGrad.addColorStop(0, '#f0f9ff');
             frontSnowGrad.addColorStop(0.55, '#bae6fd');
@@ -671,6 +827,29 @@
             ctx.lineTo(viewWidth, viewHeight);
             ctx.closePath();
             ctx.fill();
+
+            // 7-1. 前景雪地上的可愛小腳印（從雪人走向木屋方向）
+            ctx.fillStyle = 'rgba(14, 116, 144, 0.25)';
+            for (let fp = 0; fp < 6; fp++) {
+                const fx = 132 + fp * 14;
+                const fy = viewHeight - 7 + (fp % 2 === 0 ? -1.5 : 1.5);
+                ctx.beginPath();
+                ctx.ellipse(fx, fy, 2.5, 1.2, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 7-2. 雪面閃爍冰晶微光點
+            for (let sp = 0; sp < 18; sp++) {
+                const sx = (sp * 63 + 20) % viewWidth;
+                const sy = viewHeight - 4 - (sp % 3) * 2.5;
+                const sparkle = Math.max(0, Math.sin(time * 3.5 + sp * 1.9));
+                if (sparkle > 0.6) {
+                    ctx.fillStyle = `rgba(255, 255, 255, ${sparkle})`;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 1.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
 
             // 8. 頂部橫跨全幅的高質感玻璃聖誕彩燈串（雙股垂墜電線 + 柔和光暈燈泡）
             const spanW = 120; // 每一段電線懸垂的寬度
